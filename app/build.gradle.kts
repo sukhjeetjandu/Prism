@@ -47,6 +47,9 @@ android {
         buildConfigField("String", "LASTFM_API_KEY", "\"${localProps.getProperty("lastfm.apiKey", "")}\"")
         // Scrobbling (1.7.8) signs its requests with the API account's shared secret; without one it isn't offered.
         buildConfigField("String", "LASTFM_SECRET", "\"${localProps.getProperty("lastfm.secret", "")}\"")
+        // Where "Check for updates" looks for a newer Prism.apk. `-PupdateRepo=owner/repo` points a fork's own builds at
+        // the fork's releases (the TV build below), so its banner never offers an APK it can't install over.
+        buildConfigField("String", "UPDATE_REPO", "\"${(project.findProperty("updateRepo") as String?) ?: "Yigder/Prism"}\"")
     }
 
     // Releases are signed with the key in keystore.properties (gitignored, with the .jks beside it).
@@ -89,6 +92,12 @@ android {
                 proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "r8-trial.pro")
             }
             signingConfig = signingConfigs.getByName(if (useReleaseKey) "release" else "debug")
+            // `-Ptv`: a release made for Android TV / Google TV boxes, as "Prism TV" (com.prism.music.tv). It installs beside
+            // the official Prism instead of over it, so nothing has to be uninstalled; pair it with `-Pr8` and `-PtvAbi`.
+            if (project.hasProperty("tv") && !project.hasProperty("sideBySide")) {
+                applicationIdSuffix = ".tv"
+                manifestPlaceholders["appLabel"] = (project.findProperty("tvLabel") as String?) ?: "Prism TV"
+            }
             // `-PsideBySide` on a release build: the same "Prism Dev" test copy, but optimised like a release (debug
             // builds run Prism's own audio code slower, which matters when chasing stutters). Always the debug key, so
             // it can't be mistaken for (or installed over) the real Prism.
@@ -184,7 +193,14 @@ androidComponents {
  * too, for installing the real release on an x86 emulator without ARM translation (Android 9's `old` tier, the TVs).
  */
 val releaseDropsAbis = setOf("x86", "x86_64")
-val releaseKeepsAbis = setOf("armeabi-v7a", "arm64-v8a")
+/**
+ * `-PtvAbi=armeabi-v7a` or `-PtvAbi=arm64-v8a`: only that chip's native code, for one TV box. Most Google TV boxes
+ * (Chromecast with Google TV, onn, many TVs' own systems) run 32-bit Android even on a 64-bit chip, so they want
+ * armeabi-v7a; the Shield and newer boxes run arm64-v8a. Left out, the release keeps both, which installs anywhere.
+ */
+val tvAbi = (project.findProperty("tvAbi") as String?)?.takeIf { it.isNotBlank() && it != "both" }
+val releaseKeepsAbis = tvAbi?.let { setOf(it) } ?: setOf("armeabi-v7a", "arm64-v8a")
+val releaseDropsOtherArm = setOf("armeabi-v7a", "arm64-v8a") - releaseKeepsAbis
 val releaseOnlyArm = !project.hasProperty("sideBySide") && !project.hasProperty("allAbis")
 
 /** Fails the build when a release APK still carries [dropped] chips' libraries or lost one of [required]'s. */
@@ -210,10 +226,10 @@ abstract class CheckReleaseAbis : DefaultTask() {
 androidComponents {
     onVariants(selector().withBuildType("release")) { v ->
         if (!releaseOnlyArm) return@onVariants
-        v.packaging.jniLibs.excludes.addAll(releaseDropsAbis.map { "lib/$it/**" })
+        v.packaging.jniLibs.excludes.addAll((releaseDropsAbis + releaseDropsOtherArm).map { "lib/$it/**" })
         val check = tasks.register<CheckReleaseAbis>("check${v.name.replaceFirstChar { it.uppercase() }}Abis") {
             apkDir.set(v.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK))
-            dropped.set(releaseDropsAbis)
+            dropped.set(releaseDropsAbis + releaseDropsOtherArm)
             required.set(releaseKeepsAbis)
         }
         tasks.matching { it.name == "assemble${v.name.replaceFirstChar { c -> c.uppercase() }}" }.configureEach { finalizedBy(check) }

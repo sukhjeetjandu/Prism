@@ -1,0 +1,113 @@
+# Builds "Prism TV": Prism tuned for Android TV / Google TV boxes, as its own app (com.prism.music.tv) that installs
+# beside the official Prism. Each build is published as a GitHub release of this fork, tagged with Prism's version, so
+# the TV can download it (Downloader app) and Prism TV's own "Check for updates" finds the next one here.
+#
+# Runs by itself after every push to main (for example after "Sync fork" brings in the upstream changes), or by hand:
+# Actions → Build Prism TV → Run workflow, where the chip type and R8 can be picked.
+#
+# Signing: add these repository secrets (Settings → Secrets and variables → Actions) so every build is signed with the
+# same key and installs as an update over the last one:
+#   TV_KEYSTORE_BASE64   the .jks file, base64-encoded
+#   TV_KEYSTORE_PASSWORD the keystore's password
+#   TV_KEY_ALIAS         the key's alias
+#   TV_KEY_PASSWORD      the key's password
+# Without them the build still works, signed with a throwaway debug key: then each new build has to be installed fresh
+# (uninstall Prism TV first; back up from its settings to keep your data).
+
+name: Build Prism TV
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "TV chip: both (installs anywhere), armeabi-v7a (most Google TV boxes, Chromecast, onn), arm64-v8a (Shield, newer boxes)"
+        type: choice
+        options: [both, armeabi-v7a, arm64-v8a]
+        default: both
+      r8:
+        description: "Optimise Prism's code with R8 (faster; turn off if the build crashes on the TV)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-tv
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TV_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TV_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TV_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > prism-tv.jks
+            {
+              echo "storeFile=prism-tv.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore.properties
+            echo "Signing with your own key."
+          else
+            echo "::warning::No TV_KEYSTORE_BASE64 secret: signed with a throwaway debug key, so this build can't install as an update over an earlier one."
+          fi
+
+      - name: Build
+        env:
+          ABI: ${{ inputs.abi || 'both' }}
+          R8: ${{ github.event_name == 'push' || inputs.r8 }}
+        run: |
+          FLAGS="-Ptv -PupdateRepo=${{ github.repository }} -PtvAbi=$ABI"
+          if [ "$R8" = "true" ]; then FLAGS="$FLAGS -Pr8"; fi
+          echo "Building with: $FLAGS"
+          ./gradlew :app:assembleRelease $FLAGS "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace
+
+      - name: Name the APK
+        id: apk
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          mkdir -p out
+          cp "$APK" out/Prism.apk
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh out/Prism.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prism-TV-${{ steps.apk.outputs.version }}
+          path: out/Prism.apk
+
+      - name: Publish as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.apk.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Prism TV ${{ steps.apk.outputs.version }}
+          body: |
+            Prism ${{ steps.apk.outputs.version }} built for Android TV / Google TV (com.prism.music.tv), from ${{ github.sha }}.
+            On the TV, type this address into the Downloader app:
+            https://github.com/${{ github.repository }}/releases/latest/download/Prism.apk
+          files: out/Prism.apk
+          make_latest: true
