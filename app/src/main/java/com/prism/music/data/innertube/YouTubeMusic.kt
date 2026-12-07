@@ -437,10 +437,10 @@ class YouTubeMusic(
     /** [fullHome], with the pages as YouTube sent them (Home keeps those to show straight away at the next start, #126). */
     suspend fun fullHomePages(
         pages: Int = 3, maxPages: Int = pages, satisfied: (List<Shelf>) -> Boolean = { true },
-        /** Each page's shelves as they come (#371: Quick picks needn't wait for the pages after theirs). */
-        onPage: (List<Shelf>) -> Unit = {},
         /** One of Home's mood chips ([Parser.homeChips]): Home in that mood. */
         params: String? = null,
+        /** Each page's shelves as they come (#371: Quick picks needn't wait for the pages after theirs). */
+        onPage: (List<Shelf>) -> Unit = {},
     ): Pair<List<Shelf>, List<JsonObject>> {
         val all = mutableListOf<Shelf>()
         val raw = mutableListOf<JsonObject>()
