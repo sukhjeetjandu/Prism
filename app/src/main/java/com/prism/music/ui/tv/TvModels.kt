@@ -12,8 +12,8 @@ data class TvItem(val id: String, val title: String, val subtitle: String?, val 
     enum class Kind { SONG, ALBUM, PLAYLIST, MIX, ARTIST, VIDEO }
 }
 
-/** A row of [items] under its [title] (Quick picks, Your mixes, one of YouTube's shelves…). */
-data class TvShelf(val title: String, val items: List<TvItem>)
+/** A row of [items] under its [title] (Quick picks, Your mixes, one of YouTube's shelves…), with YouTube's small [strapline] above it. */
+data class TvShelf(val title: String, val items: List<TvItem>, val strapline: String? = null)
 
 /** One song in a list. */
 data class TvSong(val id: String, val title: String, val artist: String, val length: String?, val art: String? = null)

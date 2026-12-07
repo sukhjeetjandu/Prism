@@ -13,7 +13,7 @@ import com.prism.music.data.model.speedDial
 import com.prism.music.data.prefs.HomeSections
 
 /** One of Home's rows on the TV, with the items behind its cards (what OK opens or plays). */
-data class TvHomeRow(val key: String, val title: String, val items: List<BrowseItem>)
+data class TvHomeRow(val key: String, val title: String, val items: List<BrowseItem>, val strapline: String? = null)
 
 /** Most cards a TV row holds (more is a long walk with a remote). */
 private const val ROW_SIZE = 20
@@ -43,7 +43,7 @@ fun tvHomeRows(
     for (s in shelves) {
         if (s === picks || s === dial) continue
         val items = s.items.filter { it !is MoodItem }.take(ROW_SIZE)
-        if (items.isNotEmpty()) rows += TvHomeRow(HomeSections.shelfKey(s.title), s.title, items)
+        if (items.isNotEmpty()) rows += TvHomeRow(HomeSections.shelfKey(s.title), s.title, items, s.strapline)
     }
     return rows
 }

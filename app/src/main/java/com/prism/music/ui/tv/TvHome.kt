@@ -75,10 +75,19 @@ fun TvHomeScreen(
     heroAt: Int = 0,
     /** Customize Home, at the end of Home. */
     onCustomize: (() -> Unit)? = null,
+    /** YouTube Music's mood chips across the top ([chipSelected]: the one picked, -1 none). */
+    chips: List<String> = emptyList(),
+    chipSelected: Int = -1,
+    onChip: (Int) -> Unit = {},
+    /** The speed dial's tiles, a 3 × 3 grid a page at a time under the chips; OK is [onDial] with the tile's index. */
+    dial: List<TvItem> = emptyList(),
+    onDial: (Int) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val heroShown = now != null && heroAt >= 0
     val heroIndex = if (heroShown) heroAt.coerceIn(0, shelves.size) else -1
+    // With the speed dial on top, focus opens on its first tile (as YouTube Music's Home), not the hero below it.
+    val dialFirst = dial.isNotEmpty()
     // Search stands in while Home loads; if it had focus when the song or the rows come (it goes), focus goes to their
     // first item as on opening Home, not to the side navigation.
     val memory = LocalTvFocusMemory.current
@@ -93,7 +102,10 @@ fun TvHomeScreen(
     val rowKeys = remember(shelves) { occurrenceKeys(shelves.map { it.title }) }
     val list = rememberLazyListState()
     // The list's items above the rows: the banner, and the greeting or the hero on top.
-    TvPrefetch(list, shelves, rowsBefore = (if (banner != null) 1 else 0) + (if (!heroShown || heroIndex == 0) 1 else 0))
+    TvPrefetch(
+        list, shelves,
+        rowsBefore = (if (banner != null) 1 else 0) + (if (chips.isNotEmpty()) 1 else 0) + (if (dialFirst) 1 else 0) + (if (!heroShown || heroIndex == 0) 1 else 0),
+    )
     LazyColumn(
         modifier.fillMaxSize().testTag(TAG_HOME),
         state = list,
@@ -101,13 +113,15 @@ fun TvHomeScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         if (banner != null) item { Box(Modifier.padding(horizontal = 48.dp)) { banner() } }
+        if (chips.isNotEmpty()) item(key = "chips") { TvChipRow(chips, chipSelected, onChip) }
+        if (dialFirst) item(key = "dial") { TvSpeedDialGrid(dial, onDial, entry = true) }
         // Focus opens on Home's first thing: the hero's "Now playing" when it's on top, else the first row's first card.
         val hero: @Composable () -> Unit = {
             Box(Modifier.padding(horizontal = 48.dp).testTag("$TAG_HOME/hero")) {
-                if (now != null) TvNowHero(now, onPlayPause, onOpenPlayer, onOpenLyrics, entry = heroIndex == 0)
+                if (now != null) TvNowHero(now, onPlayPause, onOpenPlayer, onOpenLyrics, entry = heroIndex == 0 && !dialFirst)
             }
         }
-        if (!heroShown) item {
+        if (!heroShown && !dialFirst) item {
             Box(Modifier.padding(horizontal = 48.dp)) {
                 Column {
                     Text(greeting, style = MaterialTheme.typography.displaySmall, color = scheme.onBackground)
@@ -123,6 +137,14 @@ fun TvHomeScreen(
         shelves.forEachIndexed { r, shelf ->
             item(key = rowKeys[r]) {
                 Column {
+                    // YouTube's small uppercase line over the title ("'NITROUS' IS HERE" over "Don Toliver's new album").
+                    shelf.strapline?.takeIf { it.isNotBlank() }?.let { line ->
+                        Text(
+                            line.uppercase(), Modifier.padding(start = 48.dp, bottom = 4.dp).testTag("$TAG_HOME/strap$r"),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     TvRowTitle(shelf.title, Modifier.padding(start = 48.dp).testTag("$TAG_HOME/title$r"))
                     LazyRow(
                         Modifier.rememberedFocus().testTag("$TAG_HOME/row$r"),
@@ -130,7 +152,7 @@ fun TvHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         itemsIndexed(shelf.items, key = { i, item -> item.id + "#" + i }) { i, item ->
-                            val first = heroIndex != 0 && r == 0 && i == 0
+                            val first = heroIndex != 0 && !dialFirst && r == 0 && i == 0
                             TvCard(
                                 item.art, item.title, item.subtitle, { onItem(r, i) },
                                 modifier = Modifier.tvItem("$TAG_HOME/row$r/$i", entry = first),
