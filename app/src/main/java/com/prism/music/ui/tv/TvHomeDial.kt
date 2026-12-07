@@ -100,9 +100,9 @@ fun TvSpeedDialGrid(items: List<TvItem>, onItem: (Int) -> Unit, modifier: Modifi
     val sizes = pages.map { it.size }
     val shown = pages[page]
     Column(modifier.padding(horizontal = 48.dp).testTag("$TAG_HOME/dial")) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
             shown.chunked(DIAL_COLUMNS).forEachIndexed { r, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
                     row.forEachIndexed { c, item ->
                         val slot = r * DIAL_COLUMNS + c
                         val index = page * DIAL_PAGE + slot
@@ -125,11 +125,11 @@ fun TvSpeedDialGrid(items: List<TvItem>, onItem: (Int) -> Unit, modifier: Modifi
             }
         }
         if (pages.size > 1) {
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.width(DIAL_TILE * DIAL_COLUMNS + 32.dp), horizontalArrangement = Arrangement.Center) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.width(DIAL_TILE * DIAL_COLUMNS + DIAL_GAP * (DIAL_COLUMNS - 1)), horizontalArrangement = Arrangement.Center) {
                 pages.indices.forEach { i ->
                     Box(
-                        Modifier.padding(horizontal = 5.dp).size(10.dp)
+                        Modifier.padding(horizontal = 4.dp).size(8.dp)
                             .background(if (i == page) Color.White else Color.White.copy(alpha = 0.3f), CircleShape),
                     )
                 }
@@ -138,8 +138,11 @@ fun TvSpeedDialGrid(items: List<TvItem>, onItem: (Int) -> Unit, modifier: Modifi
     }
 }
 
-/** A speed dial tile's side. */
-private val DIAL_TILE = 200.dp
+/** The space between tiles. */
+private val DIAL_GAP = 12.dp
+
+/** A speed dial tile's side: chips, the three rows and the dots fit on one TV screen. */
+private val DIAL_TILE = 128.dp
 
 /** One tile: the picture, the title over its bottom on a soft shade, and ">" when OK opens a page. */
 @Composable
@@ -156,19 +159,19 @@ private fun TvDialTile(item: TvItem, onClick: () -> Unit, modifier: Modifier = M
         Box(Modifier.fillMaxSize()) {
             Artwork(item.art, Modifier.fillMaxSize(), shape = TvShapes.card, size = 360)
             Box(
-                Modifier.fillMaxWidth().height(72.dp).align(Alignment.BottomCenter)
+                Modifier.fillMaxWidth().height(52.dp).align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
             )
             Row(
-                Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(start = 14.dp, end = 10.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(start = 10.dp, end = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     item.title, Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (opens) Icon(PrismIcons.ChevronRight, null, Modifier.size(22.dp), tint = Color.White)
+                if (opens) Icon(PrismIcons.ChevronRight, null, Modifier.size(16.dp), tint = Color.White)
             }
         }
     }
