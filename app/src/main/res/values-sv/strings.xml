@@ -6004,4 +6004,6 @@
     <string name="larger_cover_info">Ett lite större albumomslag i minispelaren med stilen Kort.</string>
     <string name="larger_cover_keywords">minispelare mini player större förstora omslag bild albumomslag kort cover</string>
     <string name="larger_cover_needs">Stilen Kort</string>
+    <string name="tv_because_you_searched">För att du sökte</string>
+    <string name="tv_more_like">Mer som</string>
 </resources>

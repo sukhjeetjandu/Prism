@@ -5914,4 +5914,6 @@
     <string name="larger_cover_info">แสดงปกอัลบั้มใหญ่ขึ้นเล็กน้อยในมินิเพลเยอร์สไตล์การ์ด</string>
     <string name="larger_cover_keywords">มินิเพลเยอร์ ใหญ่ขึ้น ขยาย ปก ภาพปก ปกอัลบั้ม การ์ด mini player cover</string>
     <string name="larger_cover_needs">สไตล์การ์ด</string>
+    <string name="tv_because_you_searched">เพราะคุณค้นหา</string>
+    <string name="tv_more_like">เพิ่มเติมแบบ</string>
 </resources>

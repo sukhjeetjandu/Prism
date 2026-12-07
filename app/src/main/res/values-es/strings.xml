@@ -6094,4 +6094,6 @@
     <string name="larger_cover_info">Una portada del álbum un poco más grande en el minirreproductor con estilo Tarjeta.</string>
     <string name="larger_cover_keywords">minirreproductor mini reproductor más grande agrandar portada carátula imagen álbum tarjeta cover</string>
     <string name="larger_cover_needs">Estilo Tarjeta</string>
+    <string name="tv_because_you_searched">Porque buscaste</string>
+    <string name="tv_more_like">Más como</string>
 </resources>

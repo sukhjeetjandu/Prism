@@ -6184,4 +6184,6 @@
     <string name="larger_cover_info">Nieco większa okładka albumu w miniodtwarzaczu w stylu Karta.</string>
     <string name="larger_cover_keywords">miniodtwarzacz mini odtwarzacz większa powiększ okładka grafika album karta mini player cover</string>
     <string name="larger_cover_needs">Styl Karta</string>
+    <string name="tv_because_you_searched">Bo szukałeś</string>
+    <string name="tv_more_like">Więcej jak</string>
 </resources>

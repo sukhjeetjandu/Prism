@@ -6004,4 +6004,6 @@
     <string name="larger_cover_info">Bahagyang mas malaking album cover sa mini player na Card ang istilo.</string>
     <string name="larger_cover_keywords">mini player mas malaki palakihin larger bigger cover artwork album art card</string>
     <string name="larger_cover_needs">Istilong Card</string>
+    <string name="tv_because_you_searched">Dahil hinanap mo</string>
+    <string name="tv_more_like">Higit pang tulad ng</string>
 </resources>

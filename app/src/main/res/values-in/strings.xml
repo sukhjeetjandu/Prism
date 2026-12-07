@@ -5914,4 +5914,6 @@
     <string name="larger_cover_info">Sampul album sedikit lebih besar di pemutar mini bergaya Kartu.</string>
     <string name="larger_cover_keywords">pemutar mini mini player lebih besar perbesar sampul cover artwork gambar album kartu</string>
     <string name="larger_cover_needs">Gaya Kartu</string>
+    <string name="tv_because_you_searched">Karena Anda mencari</string>
+    <string name="tv_more_like">Lebih banyak seperti</string>
 </resources>

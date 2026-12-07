@@ -6004,4 +6004,6 @@
     <string name="larger_cover_info">কার্ড মিনি প্লেয়ারে অ্যালবাম কভারটি একটু বড় দেখায়।</string>
     <string name="larger_cover_keywords">মিনি প্লেয়ার বড় আরও বড় কভার আর্টওয়ার্ক অ্যালবাম আর্ট কার্ড mini player cover</string>
     <string name="larger_cover_needs">কার্ড স্টাইল</string>
+    <string name="tv_because_you_searched">কারণ আপনি খুঁজেছেন</string>
+    <string name="tv_more_like">এর মতো আরও</string>
 </resources>

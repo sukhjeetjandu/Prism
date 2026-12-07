@@ -6004,4 +6004,6 @@
     <string name="larger_cover_info">Een iets grotere albumcover in de minispeler met de stijl Kaart.</string>
     <string name="larger_cover_keywords">minispeler mini player groter vergroten cover hoes albumhoes artwork kaart</string>
     <string name="larger_cover_needs">Stijl Kaart</string>
+    <string name="tv_because_you_searched">Omdat je zocht naar</string>
+    <string name="tv_more_like">Meer zoals</string>
 </resources>

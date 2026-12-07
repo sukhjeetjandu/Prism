@@ -6063,4 +6063,6 @@
     <string name="sleep_timer_minutes">Minutes</string>
     <string name="sleep_timer_increase">Increase</string>
     <string name="sleep_timer_decrease">Decrease</string>
+    <string name="tv_because_you_searched">Because you searched</string>
+    <string name="tv_more_like">More like</string>
 </resources>
