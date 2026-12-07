@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.prism.music.data.model.quickPicks
+import com.prism.music.data.model.speedDial
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil3.imageLoader
@@ -73,7 +74,10 @@ internal object TvHomeShelves {
 
     @Synchronized fun keep(account: String?, s: List<Shelf>, now: Long) { shelves = s; owner = account; loadedAt = now }
 
-    @Synchronized fun clear() { shelves = emptyList(); owner = null; loadedAt = 0L }
+    /** Home's mood chips, from the first page YouTube sent with [shelves]. */
+    @Volatile var chips: List<com.prism.music.data.model.HomeChip> = emptyList()
+
+    @Synchronized fun clear() { shelves = emptyList(); owner = null; loadedAt = 0L; chips = emptyList() }
 }
 
 /**
@@ -100,6 +104,9 @@ fun TvHomePlace(nav: TvNav, onSearch: () -> Unit) {
     val owner = settings.accountName.takeIf { it.isNotBlank() }
     // The account's own (signing in or out loads Home again; the disk's copy goes with the account, forgetAccount).
     val account = settings.accountEmail.ifBlank { settings.accountName }.takeIf { settings.isLoggedIn }
+    // YouTube Music's mood chips (from Home's first page) and the one picked (-1: the whole Home).
+    var chips by remember { mutableStateOf(TvHomeShelves.chips) }
+    var chip by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(-1) }
     val shelves by produceState(TvHomeShelves.of(account, System.currentTimeMillis()).first, account) {
         val (kept, fresh) = TvHomeShelves.of(account, System.currentTimeMillis())
         value = kept
@@ -107,9 +114,14 @@ fun TvHomePlace(nav: TvNav, onSearch: () -> Unit) {
         if (fresh) return@produceState
         val got = runCatching {
             withContext(Dispatchers.IO) {
-                c.ytm.fullHomePages(pages = 3, maxPages = 8) { got -> owner == null || got.quickPicks(owner) != null }
+                // Four pages: signed out, YouTube's Home ends on the fourth (New releases, Trending songs for you).
+                c.ytm.fullHomePages(pages = 4, maxPages = 8) { got -> owner == null || got.quickPicks(owner) != null }
             }
         }.getOrNull()
+        com.prism.music.data.innertube.Parser.homeChips(got?.second?.firstOrNull()).takeIf { it.isNotEmpty() }?.let {
+            TvHomeShelves.chips = it
+            chips = it
+        }
         if (got != null && got.first.isNotEmpty()) {
             c.scope.launch { c.homeCache.write(got.second) }
             TvHomeShelves.keep(account, got.first, System.currentTimeMillis())
@@ -136,7 +148,43 @@ fun TvHomePlace(nav: TvNav, onSearch: () -> Unit) {
             .map { r -> r.copy(title = phoneLayout.firstOrNull { it.key == r.key }?.name ?: r.title) }
         TvHomeLayout.arrange(settings.tv.homeLayout, tvAllRows(own.map { it.row } + youtube), phoneLayout, settings.autoAddSections)
     }
-    val rows = arranged.rows
+    // A mood chip picked: Home in that mood, as YouTube sends it (signed out, the same for everyone).
+    val picked = chips.getOrNull(chip)
+    val chipShelves by produceState(emptyList<Shelf>(), picked) {
+        value = emptyList()
+        if (picked == null) return@produceState
+        value = runCatching { withContext(Dispatchers.IO) { c.ytm.fullHomePages(pages = 4, params = picked.params).first } }.getOrNull().orEmpty()
+    }
+    // Made from your likes and searches (YouTube's own Home can't be personal signed out): "More like" the artists you
+    // liked lately, "Because you searched" your last searches.
+    val likedSongs by c.library.likedShown.collectAsState()
+    val searches = remember(recent.firstOrNull()?.id) { TvSearchHistory.shown(context).take(2) }
+    val personal by produceState(TvHomeOwn.personal, likedSongs.take(3).map { it.id }, searches, online) {
+        if (!online) return@produceState
+        val made = withContext(Dispatchers.IO) { runCatching { tvPersonalRows(c, likedSongs, searches) }.getOrDefault(emptyList()) }
+        if (made.isNotEmpty()) { value = made; TvHomeOwn.personal = made }
+    }
+    // The speed dial on top, 3 × 3 a page at a time: your liked songs, your Replay mix (On repeat), your mixes, then
+    // YouTube's tiles (signed in) and the albums and songs you play most, as the phone's Speed dial.
+    val dialYouTube = remember(shelves, owner) { shelves.speedDial(owner)?.items.orEmpty() }
+    val dialData = remember(dialYouTube, mostPlayed, recent, likedSongs, own) {
+        tvDialTiles(dialYouTube, mostPlayed, recent, likedSongs, own, tr(R.string.liked_songs))
+    }
+    val chipOn = picked != null
+    val dialOn = !chipOn && dialData.first.isNotEmpty()
+    val rows = remember(arranged, personal, chipOn, chipShelves, dialOn) {
+        if (chipOn) chipShelves.mapNotNull { sh ->
+            sh.items.filter { it !is com.prism.music.data.model.MoodItem }.take(20).takeIf { it.isNotEmpty() }
+                ?.let { TvHomeRow(com.prism.music.data.prefs.HomeSections.shelfKey(sh.title), sh.title, it, sh.strapline) }
+        } else personal + (if (dialOn) arranged.rows.filterNot { it.key == KEY_DIAL } else arranged.rows)
+    }
+    // The hero keeps its place among the rows Home had (on top: under the speed dial); none while a chip is picked.
+    val heroAt = when {
+        chipOn || arranged.heroAt < 0 -> -1
+        arranged.heroAt == 0 -> 0
+        else -> personal.size + arranged.rows.take(arranged.heroAt).count { !(dialOn && it.key == KEY_DIAL) }
+    }
+    val dialTv = remember(dialData) { dialData.first.map { it.toTvItem() } }
     // The song only, not its progress (which moves twice a second): Home's rows aren't worked out again as it plays;
     // only the hero, which shows the progress, follows it (TvHomeNow below).
     val playingSong by c.player.currentSong.collectAsState()
@@ -153,7 +201,7 @@ fun TvHomePlace(nav: TvNav, onSearch: () -> Unit) {
         when (hour) { in 5..11 -> tr(R.string.good_morning); in 12..17 -> tr(R.string.good_afternoon); else -> tr(R.string.good_evening) }
     }
     // Made once per change of rows, not on each tick of the progress (or every row would redraw twice a second).
-    val tvShelves = remember(rows) { rows.map { r -> TvShelf(r.title, r.items.map { it.toTvItem() }) } }
+    val tvShelves = remember(rows) { rows.map { r -> TvShelf(r.title, r.items.map { it.toTvItem() }, r.strapline) } }
     TvHomeNow { now -> TvHomeScreen(
         greeting, now, tvShelves,
         onPlayPause = { c.player.togglePlay() },
@@ -182,8 +230,20 @@ fun TvHomePlace(nav: TvNav, onSearch: () -> Unit) {
             }
         },
         onSearch = onSearch,
-        heroAt = arranged.heroAt,
+        heroAt = heroAt,
         onCustomize = { nav.go(TvRoute.HomeEditor) },
+        chips = chips.map { it.title },
+        chipSelected = if (chipOn) chip else -1,
+        onChip = { i -> chip = if (chip == i) -1 else i },
+        dial = if (dialOn) dialTv else emptyList(),
+        onDial = { i ->
+            val (items, dialPlays) = dialData
+            val item = items.getOrNull(i)
+            if (item != null && !openOwn(c, nav, item, plays + dialPlays) { scope.launch { it() } }) {
+                open(c, nav, item, items, i, tr(R.string.section_speed_dial), radio = false) { scope.launch { it() } }
+                    .let { ok -> if (!ok) Toast.makeText(context, tr(R.string.couldn_t_start, item.title), Toast.LENGTH_SHORT).show() }
+            }
+        },
     ) }
 }
 
@@ -423,4 +483,59 @@ fun TvArtistPage(id: String, nav: TvNav) {
         },
         accent = accent,
     )
+}
+
+
+/**
+ * The TV speed dial's tiles (3 × 3, up to three pages) and the lists its own tiles play: Liked songs, your Replay mix
+ * (On repeat) and the first of your mixes lead; then YouTube's tiles and what you play most, as the phone's Speed dial
+ * makes them ([com.prism.music.ui.screens.speedDialTiles]).
+ */
+internal fun tvDialTiles(
+    youtube: List<BrowseItem>, mostPlayed: List<BrowseItem>, recent: List<com.prism.music.data.model.Song>,
+    liked: List<com.prism.music.data.model.Song>, own: List<TvOwnRow>, likedTitle: String,
+): Pair<List<BrowseItem>, Map<String, TvPlayList>> {
+    val plays = HashMap<String, TvPlayList>()
+    val lead = ArrayList<BrowseItem>()
+    if (liked.isNotEmpty()) {
+        val id = TV_PLAY + "liked"
+        lead += PlaylistItem(id, likedTitle, "", liked.first().thumbnail)
+        plays[id] = TvPlayList(likedTitle, liked)
+    }
+    own.firstOrNull { it.row.key == com.prism.music.data.prefs.HomeSections.ON_REPEAT }?.let { r ->
+        val songs = r.row.items.filterIsInstance<SongItem>().map { it.song }
+        if (songs.isNotEmpty()) {
+            val id = TV_PLAY + "onrepeat"
+            lead += PlaylistItem(id, r.row.title, "", songs.first().thumbnail, isMix = true)
+            plays[id] = TvPlayList(r.row.title, songs)
+        }
+    }
+    own.firstOrNull { it.row.key == com.prism.music.data.prefs.HomeSections.MADE_FOR_YOU }?.let { r ->
+        lead += r.row.items.take(3)
+        plays.putAll(r.plays)
+    }
+    val more = (recent + liked).filter { !it.isEpisode && !it.isLive }.map(::SongItem)
+    val tiles = com.prism.music.ui.screens.speedDialTiles(youtube, mostPlayed, more, false)
+    return (lead + tiles).distinctBy { it.id }.take(DIAL_PAGE * DIAL_PAGES) to plays
+}
+
+/**
+ * Rows made from your likes and searches, for a Home YouTube can't make personal (signed out): "More like" each of the
+ * last three artists you liked (a radio from the song of theirs you liked), and "Because you searched" each of your
+ * last searches (its songs). Rows with too little in them are left out.
+ */
+internal suspend fun tvPersonalRows(c: AppContainer, liked: List<com.prism.music.data.model.Song>, searches: List<String>): List<TvHomeRow> {
+    val rows = ArrayList<TvHomeRow>()
+    for (seed in liked.distinctBy { it.primaryArtist.lowercase() }.take(3)) {
+        val songs = runCatching { c.ytm.next(seed.id, playlistId = "RDAMVM${seed.id}").songs }.getOrDefault(emptyList())
+            .filter { !it.isVideo && it.id != seed.id }.distinctBy { it.id }.take(15)
+        if (songs.size >= 5) rows += TvHomeRow("tv:morelike:" + seed.primaryArtist, seed.primaryArtist, songs.map(::SongItem), tr(R.string.tv_more_like))
+    }
+    for (q in searches) {
+        val found = runCatching { c.ytm.search(q, com.prism.music.data.innertube.SearchFilter.SONGS).items }.getOrDefault(emptyList())
+            .filterIsInstance<SongItem>().filter { !it.song.isVideo }.distinctBy { it.id }.take(15)
+        val title = q.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.titlecase() } }
+        if (found.size >= 3) rows += TvHomeRow("tv:searched:" + q, title, found, tr(R.string.tv_because_you_searched))
+    }
+    return rows
 }

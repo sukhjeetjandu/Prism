@@ -54,11 +54,13 @@ internal object TvHomeOwn {
     @Volatile var replay: TvReplay? = null
     @Volatile var moods: List<MoodItem>? = null
     @Volatile var genres: List<Pair<String, List<Song>>>? = null
+    /** "More like" and "Because you searched": rows made from your likes and searches ([tvPersonalRows]). */
+    @Volatile var personal: List<TvHomeRow> = emptyList()
     private var account: String? = null
     private var known = false
 
     /** Signing out: nothing of the account's is kept (its Quick picks, its moods). */
-    @Synchronized fun clear() { picks = null; picksWithShelves = false; yours = null; replay = null; moods = null; genres = null }
+    @Synchronized fun clear() { picks = null; picksWithShelves = false; yours = null; replay = null; moods = null; genres = null; personal = emptyList() }
 
     /**
      * Home shows [now]'s rows (null: signed out). Another account than the last (signed in with the phone, switched):
