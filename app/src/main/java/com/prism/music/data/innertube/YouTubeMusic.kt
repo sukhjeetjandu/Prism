@@ -439,10 +439,12 @@ class YouTubeMusic(
         pages: Int = 3, maxPages: Int = pages, satisfied: (List<Shelf>) -> Boolean = { true },
         /** Each page's shelves as they come (#371: Quick picks needn't wait for the pages after theirs). */
         onPage: (List<Shelf>) -> Unit = {},
+        /** One of Home's mood chips ([Parser.homeChips]): Home in that mood. */
+        params: String? = null,
     ): Pair<List<Shelf>, List<JsonObject>> {
         val all = mutableListOf<Shelf>()
         val raw = mutableListOf<JsonObject>()
-        var res = browse("FEmusic_home")
+        var res = browse("FEmusic_home", params)
         raw += res
         all += Parser.shelves(res)
         onPage(all)

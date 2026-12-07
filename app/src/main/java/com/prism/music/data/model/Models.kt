@@ -143,6 +143,12 @@ data class MoodItem(
     override val thumbnail: String? get() = null
 }
 
+/**
+ * One of the mood chips across the top of YouTube Music's Home (Energize, Workout, Relax…): picking it asks for Home
+ * again with its [params], a feed of that mood.
+ */
+data class HomeChip(val title: String, val params: String)
+
 data class Shelf(
     val title: String,
     val strapline: String? = null,

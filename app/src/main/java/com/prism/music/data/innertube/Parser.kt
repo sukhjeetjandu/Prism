@@ -6,6 +6,7 @@ import com.prism.music.data.model.ArtistItem
 import com.prism.music.data.model.ArtistRef
 import com.prism.music.data.model.BrowseItem
 import com.prism.music.data.model.Episode
+import com.prism.music.data.model.HomeChip
 import com.prism.music.data.model.MoodItem
 import com.prism.music.data.model.PlaylistItem
 import com.prism.music.data.model.PodcastItem
@@ -346,6 +347,18 @@ object Parser {
             isVideo = isVideoType(vt), isUpload = vt == UPLOAD,
         )
     }
+
+    /**
+     * Home's mood chips (the section list's chip cloud): each with the params that ask for Home in that mood. Only the
+     * chips that lead back to Home are kept (a chip that opens another page has nothing to filter).
+     */
+    fun homeChips(root: JsonElement?): List<HomeChip> =
+        root.findAll("chipCloudChipRenderer").mapNotNull { chip ->
+            val title = chip.obj("text").text()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val browse = chip.obj("navigationEndpoint", "browseEndpoint") ?: return@mapNotNull null
+            if (browse.str("browseId") != "FEmusic_home") return@mapNotNull null
+            HomeChip(title, browse.str("params")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null)
+        }.distinctBy { it.title }
 
     /** All carousel / list / grid shelves found in a browse response. */
     fun shelves(root: JsonElement): List<Shelf> {
