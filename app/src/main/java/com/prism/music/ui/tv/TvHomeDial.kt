@@ -1,6 +1,12 @@
 package com.prism.music.ui.tv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,168 +17,171 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.prism.music.ui.components.Artwork
 import com.prism.music.ui.theme.PrismIcons
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sign
 
-/** Tiles on one page of the speed dial (3 × 3, as YouTube Music lays its own out). */
-const val DIAL_PAGE = 9
-private const val DIAL_COLUMNS = 3
-/** Most pages the speed dial has (YouTube Music's has three). */
-const val DIAL_PAGES = 3
+/** Most covers the cover flow holds (more is a long walk with a remote). */
+const val DIAL_MAX = 27
 
-/** The pages [items] make: nine tiles each, at most [DIAL_PAGES]. */
-fun dialPages(items: List<TvItem>): List<List<TvItem>> = items.take(DIAL_PAGE * DIAL_PAGES).chunked(DIAL_PAGE)
+/** Covers drawn on each side of the centre one (the rest are off screen). */
+private const val SIDE_COVERS = 4
+
+/** Where the cover flow opens: the middle cover. */
+fun coverFlowStart(count: Int): Int = if (count <= 0) 0 else (count - 1) / 2
 
 /**
- * Where Left or Right from tile [slot] of page [page] goes, when it leaves the page: the page before (its right-hand
- * column, same row) or the page after (its left-hand column, same row, or its last tile on a short page). Null: the
- * key moves within the page, or there's no page that way (Left from the first page goes to the side navigation).
+ * How a cover [d] places from the centre (fractions allowed while it flows) sits: its sideways offset in cover widths,
+ * its turn about the vertical axis in degrees (the left ones face right, the right ones face left), its scale and its
+ * opacity. The centre cover faces you, full size; the next ones stand turned and pushed out by [GAP_FIRST], the rest
+ * stacked [GAP_REST] apart behind them, fading at the edges.
  */
-fun dialTurn(page: Int, slot: Int, right: Boolean, pages: List<Int>): Pair<Int, Int>? {
-    val row = slot / DIAL_COLUMNS
-    val col = slot % DIAL_COLUMNS
-    val size = pages.getOrNull(page) ?: return null
-    return if (right) {
-        val atEdge = col == DIAL_COLUMNS - 1 || slot == size - 1
-        val next = pages.getOrNull(page + 1)
-        if (!atEdge || next == null || next == 0) null else page + 1 to minOf(row * DIAL_COLUMNS, next - 1)
-    } else {
-        val before = pages.getOrNull(page - 1)
-        if (col != 0 || before == null || before == 0) null else page - 1 to minOf(row * DIAL_COLUMNS + DIAL_COLUMNS - 1, before - 1)
+data class CoverPose(val x: Float, val rotation: Float, val scale: Float, val alpha: Float)
+
+private const val GAP_FIRST = 0.78f
+private const val GAP_REST = 0.32f
+private const val TURN = 62f
+
+fun coverPose(d: Float): CoverPose {
+    val a = abs(d)
+    val s = sign(d)
+    val near = min(a, 1f)
+    val x = s * (near * GAP_FIRST + maxOf(a - 1f, 0f) * GAP_REST)
+    val rotation = -s * near * TURN
+    val scale = 1f - 0.18f * near
+    val alpha = when {
+        a <= SIDE_COVERS - 1 -> 1f
+        a >= SIDE_COVERS + 0.5f -> 0f
+        else -> 1f - (a - (SIDE_COVERS - 1)) / 1.5f
     }
+    return CoverPose(x, rotation, scale, alpha)
 }
 
+/** A cover's side in the cover flow. */
+private val COVER = 220.dp
+
+/** How much of each cover's reflection shows. */
+private val REFLECTION = 56.dp
+
 /**
- * Speed dial (TV): a 3 × 3 grid of big tiles, a page at a time, with the page dots under it. Each tile is its picture
- * with the title over the bottom, and a ">" when it opens a page (an album, playlist, mix or artist) rather than playing
- * a song. Left and Right past the grid's edge turn the page (and keep the row). OK is [onItem] with the tile's index in
- * [items]. [entry]: the first tile takes focus when Home opens.
+ * Speed dial (TV) as a cover flow: the covers in a row, the centre one facing you with its title and second line below,
+ * the others turned away on either side with a soft reflection under each, as an iPod's. It opens on the middle cover.
+ * Left and Right flow along (Left from the first cover goes to the side navigation); OK is [onItem] with the centre
+ * cover's index in [items]. [entry]: it takes focus when Home opens.
  */
 @Composable
-fun TvSpeedDialGrid(items: List<TvItem>, onItem: (Int) -> Unit, modifier: Modifier = Modifier, entry: Boolean = false) {
-    val pages = remember(items) { dialPages(items) }
-    if (pages.isEmpty()) return
-    var kept by rememberSaveable { mutableStateOf(0) }
-    // Fewer pages than when it was left (tiles went): the last there is.
-    val page = kept.coerceIn(0, pages.size - 1)
-    val requesters = remember { List(DIAL_PAGE) { FocusRequester() } }
-    var pending by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(page, pending) {
-        val slot = pending ?: return@LaunchedEffect
-        // The new page's tiles are placed on the next frame; ask until one takes it.
-        repeat(10) {
-            if (runCatching { requesters[slot].requestFocus() }.isSuccess) { pending = null; return@LaunchedEffect }
-            kotlinx.coroutines.delay(16)
-        }
-        pending = null
-    }
-    val sizes = pages.map { it.size }
-    val shown = pages[page]
-    Column(modifier.padding(horizontal = 48.dp).testTag("$TAG_HOME/dial")) {
-        Column(verticalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
-            shown.chunked(DIAL_COLUMNS).forEachIndexed { r, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
-                    row.forEachIndexed { c, item ->
-                        val slot = r * DIAL_COLUMNS + c
-                        val index = page * DIAL_PAGE + slot
-                        TvDialTile(
-                            item, { onItem(index) },
-                            Modifier
-                                .onPreviewKeyEvent { e ->
-                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                    val right = when (e.key) { Key.DirectionRight -> true; Key.DirectionLeft -> false; else -> return@onPreviewKeyEvent false }
-                                    val (p, s) = dialTurn(page, slot, right, sizes) ?: return@onPreviewKeyEvent false
-                                    pending = s
-                                    kept = p
-                                    true
-                                }
-                                .focusRequester(requesters[slot])
-                                .tvItem("$TAG_HOME/dial/$slot", entry = entry && page == 0 && slot == 0),
+fun TvCoverFlow(items: List<TvItem>, onItem: (Int) -> Unit, modifier: Modifier = Modifier, entry: Boolean = false) {
+    if (items.isEmpty()) return
+    var selected by rememberSaveable { mutableIntStateOf(coverFlowStart(items.size)) }
+    val at = selected.coerceIn(0, items.size - 1)
+    val flow by animateFloatAsState(at.toFloat(), tween(durationMillis = 260), label = "coverflow")
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val coverPx = with(LocalDensity.current) { COVER.toPx() }
+    val centre = items[at]
+    val page = MaterialTheme.colorScheme.background
+    Column(modifier.fillMaxWidth().testTag("$TAG_HOME/coverflow"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(COVER + REFLECTION)
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionLeft -> if (at > 0) { selected = at - 1; true } else false
+                        Key.DirectionRight -> { if (at < items.size - 1) selected = at + 1; true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onItem(at); true }
+                        else -> false
+                    }
+                }
+                .tvItem("$TAG_HOME/coverflow", entry = entry)
+                .focusable(interactionSource = interaction),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val from = maxOf(0, at - SIDE_COVERS - 1)
+            val to = minOf(items.size - 1, at + SIDE_COVERS + 1)
+            for (i in from..to) {
+                val pose = coverPose(i - flow)
+                if (pose.alpha <= 0f) continue
+                val isCentre = i == at
+                Column(
+                    Modifier
+                        .zIndex(-abs(i - flow))
+                        .graphicsLayer {
+                            translationX = pose.x * coverPx
+                            rotationY = pose.rotation
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            alpha = pose.alpha
+                            cameraDistance = 12f * density
+                        },
+                ) {
+                    Box(
+                        Modifier.size(COVER).clip(TvShapes.card)
+                            .then(if (isCentre && focused) Modifier.border(TV_RING, Color.White, TvShapes.card) else Modifier),
+                    ) {
+                        Artwork(items[i].art, Modifier.fillMaxSize(), shape = TvShapes.card, size = 360)
+                    }
+                    // The reflection: the cover upside down, fading into the page.
+                    Box(Modifier.size(COVER, REFLECTION).clip(TvShapes.card)) {
+                        Artwork(
+                            items[i].art,
+                            Modifier.size(COVER).graphicsLayer { scaleY = -1f; alpha = 0.32f },
+                            shape = TvShapes.card, size = 360,
                         )
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, page))))
                     }
                 }
             }
         }
-        if (pages.size > 1) {
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.width(DIAL_TILE * DIAL_COLUMNS + DIAL_GAP * (DIAL_COLUMNS - 1)), horizontalArrangement = Arrangement.Center) {
-                pages.indices.forEach { i ->
-                    Box(
-                        Modifier.padding(horizontal = 4.dp).size(8.dp)
-                            .background(if (i == page) Color.White else Color.White.copy(alpha = 0.3f), CircleShape),
-                    )
-                }
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                centre.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            if (centre.kind != TvItem.Kind.SONG && centre.kind != TvItem.Kind.VIDEO) {
+                Spacer(Modifier.size(6.dp))
+                Icon(PrismIcons.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
         }
-    }
-}
-
-/** The space between tiles. */
-private val DIAL_GAP = 12.dp
-
-/** A speed dial tile's side: chips, the three rows and the dots fit on one TV screen. */
-private val DIAL_TILE = 128.dp
-
-/** One tile: the picture, the title over its bottom on a soft shade, and ">" when OK opens a page. */
-@Composable
-private fun TvDialTile(item: TvItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val opens = item.kind != TvItem.Kind.SONG && item.kind != TvItem.Kind.VIDEO
-    Card(
-        onClick = onClick,
-        modifier = modifier.size(DIAL_TILE),
-        shape = CardDefaults.shape(TvShapes.card),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = tvFocusBorder(TvShapes.card)),
-        colors = CardDefaults.colors(containerColor = Color.Transparent),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Artwork(item.art, Modifier.fillMaxSize(), shape = TvShapes.card, size = 360)
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
+        centre.subtitle?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )
-            Row(
-                Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(start = 10.dp, end = 6.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    item.title, Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (opens) Icon(PrismIcons.ChevronRight, null, Modifier.size(16.dp), tint = Color.White)
-            }
         }
     }
 }

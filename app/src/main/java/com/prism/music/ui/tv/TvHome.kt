@@ -79,14 +79,14 @@ fun TvHomeScreen(
     chips: List<String> = emptyList(),
     chipSelected: Int = -1,
     onChip: (Int) -> Unit = {},
-    /** The speed dial's tiles, a 3 × 3 grid a page at a time under the chips; OK is [onDial] with the tile's index. */
+    /** The speed dial's covers, a cover flow under the chips (opening on the middle one); OK is [onDial] with the cover's index. */
     dial: List<TvItem> = emptyList(),
     onDial: (Int) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val heroShown = now != null && heroAt >= 0
     val heroIndex = if (heroShown) heroAt.coerceIn(0, shelves.size) else -1
-    // With the speed dial on top, focus opens on its first tile (as YouTube Music's Home), not the hero below it.
+    // With the speed dial on top, focus opens on its cover flow (its middle cover), not the hero below it.
     val dialFirst = dial.isNotEmpty()
     // Search stands in while Home loads; if it had focus when the song or the rows come (it goes), focus goes to their
     // first item as on opening Home, not to the side navigation.
@@ -114,7 +114,7 @@ fun TvHomeScreen(
     ) {
         if (banner != null) item { Box(Modifier.padding(horizontal = 48.dp)) { banner() } }
         if (chips.isNotEmpty()) item(key = "chips") { TvChipRow(chips, chipSelected, onChip) }
-        if (dialFirst) item(key = "dial") { TvSpeedDialGrid(dial, onDial, entry = true) }
+        if (dialFirst) item(key = "dial") { TvCoverFlow(dial, onDial, entry = true) }
         // Focus opens on Home's first thing: the hero's "Now playing" when it's on top, else the first row's first card.
         val hero: @Composable () -> Unit = {
             Box(Modifier.padding(horizontal = 48.dp).testTag("$TAG_HOME/hero")) {

@@ -487,7 +487,7 @@ fun TvArtistPage(id: String, nav: TvNav) {
 
 
 /**
- * The TV speed dial's tiles (3 × 3, up to three pages) and the lists its own tiles play: Liked songs, your Replay mix
+ * The TV speed dial's covers (its cover flow, at most [DIAL_MAX]) and the lists its own covers play: Liked songs, your Replay mix
  * (On repeat) and the first of your mixes lead; then YouTube's tiles and what you play most, as the phone's Speed dial
  * makes them ([com.prism.music.ui.screens.speedDialTiles]).
  */
@@ -516,7 +516,7 @@ internal fun tvDialTiles(
     }
     val more = (recent + liked).filter { !it.isEpisode && !it.isLive }.map(::SongItem)
     val tiles = com.prism.music.ui.screens.speedDialTiles(youtube, mostPlayed, more, false)
-    return (lead + tiles).distinctBy { it.id }.take(DIAL_PAGE * DIAL_PAGES) to plays
+    return (lead + tiles).distinctBy { it.id }.take(DIAL_MAX) to plays
 }
 
 /**
